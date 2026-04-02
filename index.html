@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>SeeFood</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Silicon Valley App Animations */
+        @keyframes scan {
+            0% { top: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+        .scanner-line {
+            animation: scan 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+        @keyframes stampPop {
+            0% { transform: scale(3) rotate(-15deg); opacity: 0; }
+            50% { transform: scale(0.8) rotate(5deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .result-stamp {
+            animation: stampPop 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        
+        /* Ensure the app fits the exact mobile viewport, avoiding Safari URL bar issues */
+        html, body {
+            height: 100dvh;
+            width: 100vw;
+            overflow: hidden;
+            background-color: #000;
+        }
+    </style>
+</head>
+<body class="text-white font-sans antialiased selection:bg-transparent">
+
+    <!-- Main Viewfinder Area -->
+    <main class="relative w-full h-full flex flex-col justify-between overflow-hidden">
+        
+        <!-- Live Camera Feed -->
+        <video id="webcam" autoplay playsinline class="absolute inset-0 w-full h-full object-cover z-0"></video>
+        
+        <!-- Captured Image Overlay (Hidden until photo is taken) -->
+        <img id="photoPreview" class="absolute inset-0 w-full h-full object-cover z-10 hidden" alt="Captured view">
+
+        <!-- Scanning Animation Overlay -->
+        <div id="scanningOverlay" class="absolute inset-0 z-20 hidden pointer-events-none">
+            <div class="absolute inset-0 bg-black/40"></div>
+            <div class="absolute left-0 right-0 h-1 bg-blue-400 shadow-[0_0_20px_5px_rgba(59,130,246,0.8)] scanner-line z-30"></div>
+            <p class="absolute top-1/2 w-full text-center text-white font-bold tracking-widest uppercase text-xl animate-pulse">Analyzing...</p>
+        </div>
+
+        <!-- Result Banner Overlay -->
+        <div id="resultOverlay" class="absolute inset-0 z-40 hidden flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm cursor-pointer" onclick="resetApp()">
+            <!-- The massive Red/Green stamp goes here -->
+            <div id="resultStamp" class="w-full max-w-sm rounded-3xl p-8 flex flex-col items-center justify-center shadow-2xl border-8 transform opacity-0">
+                <div id="resultIcon" class="mb-4"></div>
+                <h1 id="resultText" class="text-5xl font-black uppercase tracking-tighter text-center"></h1>
+                <p class="mt-6 text-sm font-medium opacity-80 uppercase tracking-widest text-center">Tap anywhere to continue</p>
+            </div>
+        </div>
+
+        <!-- Top UI Bar -->
+        <header class="relative z-30 flex justify-between items-center p-6 bg-gradient-to-b from-black/80 to-transparent w-full">
+            <h1 class="text-3xl font-black tracking-tighter">SEEFOOD</h1>
+            <button id="settingsBtn" class="p-2 rounded-full bg-black/50 hover:bg-black/70 transition">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+            </button>
+        </header>
+
+        <!-- Bottom UI Bar with Capture Button -->
+        <footer class="relative z-30 flex justify-center items-center pb-12 pt-6 bg-gradient-to-t from-black/90 via-black/60 to-transparent w-full">
+            <button id="captureBtn" class="relative group outline-none flex items-center justify-center">
+                <!-- Outer Ring -->
+                <div class="absolute w-20 h-20 rounded-full border-[3px] border-white/80 group-active:border-white transition-all"></div>
+                <!-- Inner Button -->
+                <div class="w-16 h-16 rounded-full bg-white group-active:scale-95 transition-transform"></div>
+            </button>
+            <p id="cameraError" class="absolute bottom-4 text-xs text-red-400 hidden">Camera access denied.</p>
+        </footer>
+    </main>
+
+    <!-- Settings Modal (Hidden by default) -->
+    <div id="settingsModal" class="fixed inset-0 z-50 hidden bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-sm p-6 shadow-2xl">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xl font-bold text-white">App Settings</h2>
+                <button id="closeSettingsBtn" class="text-gray-400 hover:text-white">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            
+            <div class="mb-4">
+                <label for="apiKey" class="block text-sm font-medium text-gray-300 mb-2">Gemini API Key</label>
+                <input type="password" id="apiKey" placeholder="Paste your API key here..." 
+                    class="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                <p class="text-xs text-gray-500 mt-2">Saved locally to your device. Required for analysis.</p>
+            </div>
+
+            <button onclick="document.getElementById('settingsModal').classList.add('hidden')" 
+                class="w-full mt-4 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-bold transition-colors">
+                Save & Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Hidden Canvas for capturing frames -->
+    <canvas id="captureCanvas" class="hidden"></canvas>
+
+    <script>
+        // DOM Elements
+        const webcam = document.getElementById('webcam');
+        const captureCanvas = document.getElementById('captureCanvas');
+        const photoPreview = document.getElementById('photoPreview');
+        const captureBtn = document.getElementById('captureBtn');
+        const scanningOverlay = document.getElementById('scanningOverlay');
+        const resultOverlay = document.getElementById('resultOverlay');
+        const resultStamp = document.getElementById('resultStamp');
+        const resultIcon = document.getElementById('resultIcon');
+        const resultText = document.getElementById('resultText');
+        const settingsBtn = document.getElementById('settingsBtn');
+        const settingsModal = document.getElementById('settingsModal');
+        const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+        const apiKeyInput = document.getElementById('apiKey');
+        const cameraError = document.getElementById('cameraError');
+
+        // State
+        let stream = null;
+
+        // Settings Logic
+        const savedKey = localStorage.getItem('geminiApiKey');
+        if (savedKey) apiKeyInput.value = savedKey;
+
+        apiKeyInput.addEventListener('input', (e) => {
+            localStorage.setItem('geminiApiKey', e.target.value.trim());
+        });
+
+        settingsBtn.addEventListener('click', () => settingsModal.classList.remove('hidden'));
+        closeSettingsBtn.addEventListener('click', () => settingsModal.classList.add('hidden'));
+
+        // Camera Initialization
+        async function initCamera() {
+            try {
+                // Request back camera
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'environment' }, 
+                    audio: false 
+                });
+                webcam.srcObject = stream;
+            } catch (err) {
+                console.error("Camera access error:", err);
+                cameraError.classList.remove('hidden');
+                // Open settings modal automatically if camera fails so they can't just stare at a black screen
+                alert("Please allow camera access for the SeeFood app to work.");
+            }
+        }
+
+        // Start camera on load
+        initCamera();
+
+        // Capture photo and analyze
+        captureBtn.addEventListener('click', () => {
+            const apiKey = apiKeyInput.value.trim();
+            if (!apiKey) {
+                settingsModal.classList.remove('hidden');
+                return;
+            }
+
+            // Ensure video is ready
+            if (webcam.videoWidth === 0) return;
+
+            // Set canvas size to video size
+            captureCanvas.width = webcam.videoWidth;
+            captureCanvas.height = webcam.videoHeight;
+            
+            // Draw current video frame to canvas
+            const ctx = captureCanvas.getContext('2d');
+            ctx.drawImage(webcam, 0, 0, captureCanvas.width, captureCanvas.height);
+
+            // Get base64 string
+            const dataUrl = captureCanvas.toDataURL('image/jpeg', 0.8);
+            const base64Image = dataUrl.split(',')[1];
+
+            // Freeze frame by showing preview over the video
+            photoPreview.src = dataUrl;
+            photoPreview.classList.remove('hidden');
+
+            // Hide capture button, show scanner
+            captureBtn.classList.add('hidden');
+            scanningOverlay.classList.remove('hidden');
+
+            // Send to Gemini
+            analyzeImage(base64Image);
+        });
+
+        async function analyzeImage(base64Data) {
+            try {
+                const apiKey = apiKeyInput.value.trim();
+                const model = "gemini-2.5-flash"; 
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+
+                const payload = {
+                    contents: [{
+                        parts: [
+                            { text: "Analyze this image. If it contains a hotdog (the food), respond strictly with the word 'HOTDOG'. If it does not contain a hotdog, respond strictly with the word 'NOT HOTDOG'. Do not say anything else." },
+                            {
+                                inlineData: {
+                                    mimeType: "image/jpeg",
+                                    data: base64Data
+                                }
+                            }
+                        ]
+                    }],
+                    generationConfig: { temperature: 0.0 }
+                };
+
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                if (!response.ok) throw new Error(`API Error: ${response.status}`);
+                
+                const data = await response.json();
+                const aiResponse = data.candidates[0].content.parts[0].text.trim().toUpperCase();
+
+                showResult(aiResponse);
+
+            } catch (error) {
+                console.error("Analysis failed:", error);
+                alert("Connection failed. Check your API key or internet connection.");
+                resetApp();
+            }
+        }
+
+        function showResult(response) {
+            // Hide scanner
+            scanningOverlay.classList.add('hidden');
+            
+            // Configure the stamp based on result
+            resultStamp.className = "w-full max-w-sm rounded-3xl p-8 flex flex-col items-center justify-center shadow-2xl border-8 transform opacity-0 result-stamp ";
+            
+            if (response.includes("NOT HOTDOG")) {
+                resultStamp.classList.add("bg-red-600", "border-red-400", "text-white");
+                resultText.textContent = "Not Hotdog";
+                resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>`;
+            } else if (response.includes("HOTDOG")) {
+                resultStamp.classList.add("bg-green-500", "border-green-300", "text-white");
+                resultText.textContent = "Hotdog";
+                resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>`;
+            } else {
+                resultStamp.classList.add("bg-yellow-500", "border-yellow-300", "text-white");
+                resultText.textContent = "Unsure";
+                resultIcon.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3"><path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            }
+
+            // Show result overlay
+            resultOverlay.classList.remove('hidden');
+        }
+
+        function resetApp() {
+            // Hide result, preview, and scanner
+            resultOverlay.classList.add('hidden');
+            photoPreview.classList.add('hidden');
+            scanningOverlay.classList.add('hidden');
+            
+            // Show capture button again
+            captureBtn.classList.remove('hidden');
+            
+            // Remove animation class so it triggers again next time
+            resultStamp.classList.remove('result-stamp');
+        }
+
+    </script>
+</body>
+</html>
